@@ -1,6 +1,7 @@
 """Constants for the rf_fan integration."""
 
 DOMAIN = "rf_fan"
+ENTRY_MINOR_VERSION = 2
 
 # The Broadlink integration stores its devices under this domain in hass.data.
 BROADLINK_DOMAIN = "broadlink"
@@ -24,11 +25,12 @@ CONF_HAS_ON = "has_on_button"
 CONF_HAS_STOP = "has_stop_button"
 
 # Light-specific
-CONF_LIGHT_MODE = "light_mode"         # "toggle" | "on_off"
+CONF_LIGHT_MODE = "light_mode"  # "toggle" | "on_off"
 
-CONF_CUSTOMS = "customs"               # stored list of {"key", "name"}
+CONF_CUSTOMS = "customs"  # stored list of {"key", "name"}
 CONF_COMMANDS = "commands"
 CONF_DIRECT = "direct_capture"  # skip the frequency sweep, listen at the set freq
+CONF_CLEAN = "clean_pulses"  # send a repeated consensus frame via generic RF
 
 # Stored list of sub-entities added via Configure (each has entity_type + name + key prefix)
 CONF_SUB_ENTITIES = "sub_entities"
@@ -51,5 +53,11 @@ ENTITY_TYPE_BUTTON = "button"
 LIGHT_MODE_TOGGLE = "toggle"
 LIGHT_MODE_ON_OFF = "on_off"
 
-# Times to repeat a de-noised consensus frame for direct-capture remotes.
+# Extra transmissions of a de-noised consensus frame.
 CLEAN_REPEAT = 10
+
+CONF_METHOD = "transmission_method"
+CONF_REMOTE = "remote_entity"
+CONF_OVERRIDE = "override_frequency"
+NATIVE = "native_broadlink"
+GENERIC = "generic_rf"

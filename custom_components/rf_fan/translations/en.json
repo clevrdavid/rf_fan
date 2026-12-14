@@ -8,7 +8,11 @@
           "name": "Device name",
           "entity_type": "Primary entity type",
           "transmitter": "RF transmitter",
-          "frequency": "Frequency"
+          "frequency": "Frequency",
+          "transmission_method": "How to send the RF signal"
+        },
+        "data_description": {
+          "transmission_method": "Both methods work with a Broadlink RM4 Pro, regardless of the brand of the device you control. For transmitters from other brands, choose Generic RF."
         }
       },
       "entity_options": {
@@ -19,7 +23,8 @@
           "has_on_button": "Remote has a separate On button",
           "has_stop_button": "Remote has a Stop button",
           "light_mode": "Light control type",
-          "direct_capture": "Skip the frequency sweep (try this if the remote won't detect)"
+          "direct_capture": "Skip the frequency sweep and learn at the selected frequency",
+          "clean_pulses": "Clean and repeat the frame (generic RF only)"
         }
       },
       "learn_press": {
@@ -37,23 +42,49 @@
       },
       "learn_error": {
         "title": "Nothing captured",
-        "description": "No code came through for the **{button}** button ({error}). Try again, or capture without the frequency sweep — that works for remotes the sweep can't lock onto (just one press at the set frequency).",
+        "description": "No code was captured for **{button}** ({error}). Retry or switch learning methods. Skipping the sweep uses the frequency set for this device.",
         "menu_options": {
           "retry": "Try again",
-          "retry_direct": "Capture without the sweep"
+          "retry_direct": "Capture without the sweep",
+          "retry_sweep": "Retry with a frequency sweep"
         }
+      },
+      "remote": {
+        "title": "Select the associated remote",
+        "data": {
+          "remote_entity": "Broadlink remote"
+        }
+      },
+      "learner": {
+        "title": "Select the Broadlink for learning",
+        "data": {
+          "learner": "Learning device"
+        }
+      },
+      "manual": {
+        "title": "Enter raw timings for {button}",
+        "description": "No Broadlink learner is online. Enter alternating microseconds, e.g. 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Raw timings (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Test failed",
+        "description": "Send failed ({error}). Submit to return to the captured code."
       }
     },
     "progress": {
       "sweep": "Press and hold the **{button}** button on your remote, and keep holding until the next screen appears.",
       "capture": "Now press the **{button}** button once to capture it.",
-      "press": "Press the **{button}** button on your remote once now to capture it."
+      "press": "Listening at **{frequency} MHz**. Press **{button}** once. If nothing is captured, wait a moment and press it again."
     },
     "abort": {
-      "no_rf_device": "No RF-capable Broadlink device found. Set up your RM4 Pro (or similar) in the Broadlink integration first."
+      "no_rf_device": "No RF-capable Broadlink device found. Set up your RM4 Pro (or similar) in the Broadlink integration first.",
+      "no_remote": "No associated Broadlink remote. Enable it or choose Generic RF."
     },
     "error": {
-      "learn_failed": "Learning failed. Please try again."
+      "learn_failed": "Learning failed. Please try again.",
+      "invalid_timings": "Alternate positive marks and negative spaces."
     }
   },
   "options": {
@@ -63,14 +94,17 @@
         "menu_options": {
           "relearn": "Re-learn a button",
           "add_entity": "Add a new entity",
-          "finish": "Done"
+          "finish": "Done",
+          "transmission": "Transmission settings",
+          "test_saved": "Test a saved command"
         }
       },
       "relearn": {
         "title": "Re-learn a button",
-        "description": "Pick the button to re-learn. Tip: learn each speed by the speed it actually runs at on the fan, not the label on the remote.",
+        "description": "Choose a button. For short bursts, skip the sweep to learn at **{frequency} MHz**. This choice also applies to subsequent buttons. Learn each speed by the speed the fan actually runs at.",
         "data": {
-          "button": "Button"
+          "button": "Button",
+          "direct_capture": "Skip the frequency sweep"
         }
       },
       "add_entity": {
@@ -106,20 +140,80 @@
       },
       "learn_error": {
         "title": "Nothing captured",
-        "description": "No code came through for **{button}** ({error}).",
+        "description": "No code was captured for **{button}** ({error}). Retry or switch learning methods. Skipping the sweep uses the frequency set for this device.",
         "menu_options": {
           "retry": "Try again",
-          "retry_direct": "Capture without the sweep"
+          "retry_direct": "Capture without the sweep",
+          "retry_sweep": "Retry with a frequency sweep"
+        }
+      },
+      "remote": {
+        "title": "Select the associated remote",
+        "data": {
+          "remote_entity": "Broadlink remote"
+        }
+      },
+      "learner": {
+        "title": "Select the Broadlink for learning",
+        "data": {
+          "learner": "Learning device"
+        }
+      },
+      "manual": {
+        "title": "Enter raw timings for {button}",
+        "description": "No Broadlink learner is online. Enter alternating microseconds, e.g. 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Raw timings (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Test failed",
+        "description": "Send failed ({error}). Submit to return to the captured code."
+      },
+      "transmission": {
+        "title": "Transmission settings",
+        "description": "Skipping the sweep only affects learning. Use Generic RF for pulse cleaning or a forced frequency. Choose Done in the menu to save.",
+        "data": {
+          "transmitter": "RF transmitter",
+          "transmission_method": "How to send the RF signal",
+          "frequency": "Learning and fallback frequency (Hz)",
+          "direct_capture": "Skip the frequency sweep and learn at the selected frequency",
+          "clean_pulses": "Clean and repeat the frame (generic RF only)",
+          "override_frequency": "Force this frequency for all codes"
+        },
+        "data_description": {
+          "transmission_method": "Both methods work with a Broadlink RM4 Pro, regardless of the brand of the device you control. For transmitters from other brands, choose Generic RF."
+        }
+      },
+      "test_saved": {
+        "title": "Test a saved command",
+        "description": "Submit to transmit once using the pending settings.",
+        "data": {
+          "button": "Button"
         }
       }
     },
     "progress": {
       "sweep": "Press and hold **{button}** on your remote and keep holding until the next screen appears.",
       "capture": "Now press **{button}** once to capture it.",
-      "press": "Press **{button}** once on your remote to capture it."
+      "press": "Listening at **{frequency} MHz**. Press **{button}** once. If nothing is captured, wait a moment and press it again."
     },
     "abort": {
-      "no_rf_device": "No RF-capable Broadlink device found. Make sure your Broadlink is online."
+      "no_rf_device": "No RF-capable Broadlink device found. Make sure your Broadlink is online.",
+      "no_remote": "No associated Broadlink remote. Enable it or choose Generic RF."
+    },
+    "error": {
+      "invalid_timings": "Alternate positive marks and negative spaces.",
+      "native_transform": "Turn off cleaning and forced frequency to use Native Broadlink. You can still skip the frequency sweep.",
+      "test_failed": "Could not send. Check device availability, frequency and logs."
+    }
+  },
+  "selector": {
+    "transmission_method": {
+      "options": {
+        "native_broadlink": "Replay the original packet (Native Broadlink)",
+        "generic_rf": "Rebuild the signal from pulse timings (Generic RF)"
+      }
     }
   }
 }
