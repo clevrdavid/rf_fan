@@ -1,102 +1,110 @@
 # RF Device with Learning
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+Control RF fans, covers, lights and buttons from Home Assistant. Learn the
+remote once, map each speed to its actual setting, and use the resulting
+entities in dashboards and automations.
 
-A Home Assistant integration that turns an **RF ceiling-fan remote** into proper
-Home Assistant entities — by **learning** the remote's codes with a Broadlink
-RM Pro / RM4 Pro and replaying them through Home Assistant's native
-`radio_frequency` platform.
+**Minimum supported Home Assistant Core is 2026.12.2.** This is the HACS
+minimum and the patch used for tests. The RM4 Pro encoder changed in 2026.12.0.
+[December compatibility notes](COMPATIBILITY.md) include the source comparison,
+test results and remaining hardware checks.
 
-No code lists, no `SmartIR` JSON, no template fans. You point the wizard at your
-Broadlink, press the buttons on your remote when prompted, and you get a real
-**fan entity with speeds**, an optional **light**, and any **extra buttons** you
-want — all from the UI.
+## Install or update
 
-## Why
+1. Back up Home Assistant. For guided learning, configure the official
+   [Broadlink integration](https://www.home-assistant.io/integrations/broadlink/).
+   Check that your RM Pro or RM4 Pro has an enabled RF transmitter and that its
+   remote is on. Generic replay also works with an OOK-capable
+   `radio_frequency` transmitter such as a compatible ESPHome device.
+2. **Testing this branch** — copy the entire `custom_components/rf_fan` folder
+   from this checkout to `config/custom_components/rf_fan`, replacing the
+   previous integration files. Check that `manifest.json` is directly inside
+   that folder. Avoid a HACS reinstall while testing local changes.
+3. **For published versions** — add `https://github.com/clevrdavid/rf_fan` as
+   an Integration under HACS → Custom repositories. Install or update **RF
+   Device with Learning**. The local branch is unpublished.
+4. Restart Home Assistant. **Keep existing entries.** Open Settings → Devices
+   & services → RF Device with Learning → Configure → Test a saved command.
+   Choose a discrete command such as Off and check the receiver.
 
-Home Assistant's Broadlink integration can learn IR and act as a `remote`, but it
-doesn't give you a *fan* with speed control. This integration does:
+No manual Python package installation is required. Core manages the Broadlink
+driver. If an older installation reports a library conflict, make sure no old
+copy of this integration or other custom integration still pins `broadlink`.
+Check the official integration's logs after restarting.
 
-- A guided **"learn your remote" wizard** — define how many speeds your fan has,
-  whether it has a separate On button, a light, and any custom buttons, then learn
-  each one by pressing it on the remote.
-- Creates an **optimistic `fan` entity** (Off + N speeds, optional On), an optional
-  **`light` entity**, and one **`button` entity** per custom code.
-- **Re-learn or add buttons** any time from the entry's *Configure* screen.
+## Set up a device
 
-## Requirements
+Choose **Add integration → RF Device with Learning**. Pick the type, name,
+RF transmitter, transmission method and fallback carrier. For a fan, enter
+the speed count and whether the remote has a separate On button.
 
-- **Home Assistant 2026.5 or newer** (the `radio_frequency` platform ships in 2026.5).
-- A **Broadlink RM Pro / RM4 Pro** (or other RF-capable Broadlink) already set up in
-  the **Broadlink integration**. Its `radio_frequency` transmitter is what this
-  integration sends through.
-- An RF fan remote on a supported band (Broadlink covers **433 MHz** and **315 MHz**).
+- Follow the hold, release and press prompts. The wizard uses the selected
+  Broadlink unit. With a different transmitter and several Broadlink learners,
+  select the learner when prompted. Without a Broadlink learner, generic
+  transmitters accept signed raw microseconds such as `330,-660,330,-1800`.
+- Use **Test** before keeping each command. Learn fan speeds in order of
+  actual speed. Use **Configure** to add a light, button, fan or cover, or
+  re-learn one command. Choose **Done** to save options.
+- If the sweep misses a short burst (for example a Mercator FRM97), try
+  direct capture at the known carrier in Automatic or Generic RF. This
+  entry-wide setting also cleans and repeats a consensus frame. Leave it
+  off for ordinary raw replay.
 
-## Installation
+## Choose a transmission method
 
-### HACS (recommended)
+Open **Configure → Transmission settings**. Test a saved command with the
+pending settings, then select **Done**. Changing routes requires no relearning.
 
-1. In HACS, open the three-dot menu → **Custom repositories**.
-2. Add `https://github.com/clevrdavid/rf_fan` with category **Integration**.
-3. Install **RF Device with Learning**, then **restart Home Assistant**.
+| Method | What gets sent |
+| --- | --- |
+| Automatic (default) | The original packet through the paired Broadlink remote when compatible. Other supported captures, manual timings, cleaning and frequency overrides use generic RF. |
+| Native Broadlink | A single `remote.send_command` call with the unchanged `b64:` packet. Requires a matching model, an enabled associated remote and an unmodified capture. |
+| Generic RF | Signed OOK durations through Core's RF API. Uses the packet carrier when available, then the sweep result, then the configured frequency. Force a frequency in Hz to override those values. |
 
-*(Once accepted into the HACS default store, you'll be able to search for it
-directly without adding the custom repository.)*
+The remote must share the transmitter's device and config entry. The wizard
+asks which remote to use only for multiple matches. The integration checks
+Core's reported OOK bands. Core 2026.12.2 reports 305–335 and 431–438 MHz for
+the RM4 Pro. The 868 and 915 MHz choices require suitable other hardware.
 
-### Manual
+### Existing installations
 
-Copy `custom_components/rf_fan/` into your Home Assistant `config/custom_components/`
-directory and restart.
+Version 2 entries default to Automatic. No bulk conversion occurs. A matching
+legacy decode is corrected in memory from the original Base64. Custom timings
+and timing-only commands stay usable. No historical sweep frequency is guessed.
+The existing v1 button migration retains command keys. Entity unique IDs,
+registry associations, speed mappings and cleaning settings are unchanged.
+Only deliberately confirming a re-learn replaces the corresponding capture.
 
-## Setup
+## Troubleshooting and manual packet test
 
-1. **Settings → Devices & Services → Add Integration → RF Device with Learning.**
-2. Give the fan a name and tell the wizard about its remote:
-   - **Speed count** — how many discrete speeds (e.g. 3).
-   - **Separate On button** — tick if the remote has a dedicated On (some only have
-     speed buttons + Off).
-   - **Has a light** — tick if the remote has a light toggle.
-   - **Custom buttons** — a comma/newline-separated list of any extras (e.g.
-     `Reverse, Timer`).
-3. The wizard walks you through learning each button. **Press the button on the
-   remote when prompted** — and learn each speed by the speed it *actually*
-   produces, not the label printed on the remote (some remotes are mislabelled).
-4. Finish, and your fan/light/button entities appear.
+A flashing LED confirms activity only. If a device stops responding after the
+December update, the RM4 Pro may now be sending on the configured carrier with
+misdecoded timings. Try Automatic first. For a known original Base64 packet,
+use Developer tools → Actions, replace the example remote and placeholder, and
+run once. Use the packet from your own capture or backup. Do not edit
+`.storage` or paste a packet into a public issue.
 
-### Fans that won't learn with the sweep
+```yaml
+action: remote.send_command
+target:
+  entity_id: remote.living_room
+data:
+  command: "b64:REPLACE_WITH_ORIGINAL_BASE64"
+  num_repeats: 1
+```
 
-Some remotes send very short bursts that Broadlink's frequency *sweep* can't lock
-onto (e.g. the **Mercator FRM97**). Tick **"Capture without the sweep"** (direct
-capture) and set the frequency (usually `433.92` MHz) — it listens at that
-frequency directly, like learning an IR code. Directly-captured fans are
-automatically transmitted as a cleaned, repeated frame so they trigger reliably.
-
-### Re-learning
-
-Open the integration entry → **Configure** to re-learn a single button or add a new
-one without starting over.
-
-## How it works
-
-The `radio_frequency` platform is **send-only** — it has no learning. So this
-integration:
-
-1. **Captures** a code with the Broadlink's own RF learn.
-2. **Decodes** the Broadlink pulse packet into raw OOK microsecond timings (the
-   exact inverse of Broadlink's encoder).
-3. **Transmits** it back through `radio_frequency.async_send_command` via a small
-   `RadioFrequencyCommand` subclass carrying those timings — transmitter-agnostic,
-   on Home Assistant's supported rails.
-
-## Notes & limitations
-
-- **RF is one-way**, so entities are **optimistic** (`assumed_state`) — Home
-  Assistant tracks what it last sent; it can't read the fan's actual state. The
-  discrete-speed + dedicated-Off design keeps this accurate in practice.
-- Learning currently **requires a Broadlink** (it's the capture device). Transmit is
-  transmitter-agnostic via the `radio_frequency` platform.
-- Some AC fans run weak on low/medium speeds — that's the fan's speed **capacitor**
-  (hardware), not the codes; this integration reproduces the remote faithfully.
+- If the manual action works, compare Native with Generic using the same
+  saved command. Check the transmitter, remote, direct capture and frequency
+  override. The native path leaves the packet carrier and repetitions intact.
+- If neither works, check that the correct remote is on, the transmitter is
+  available, and the receiver responds to its physical remote. Inspect logs
+  for unsupported frequencies, malformed packets or a missing association.
+- After a timeout, check the physical state before retrying. No automatic
+  second route is attempted after a send. Commands are one-way and entity
+  state is optimistic. A successful action cannot confirm RF reception.
+- Raw learning relies on Core's internal Broadlink device wrapper. Avoid
+  using Broadlink's own learning action concurrently with this wizard.
+  Unknown packet formats are rejected. Keep a backup for rollback.
 
 ## License
 
