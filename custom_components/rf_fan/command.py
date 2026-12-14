@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from base64 import b64decode
 from typing import Any
-
-from rf_protocols import ModulationType, RadioFrequencyCommand
 
 from homeassistant.components.radio_frequency import async_send_command
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from rf_protocols import ModulationType, RadioFrequencyCommand
 
 from .mercator import clean_frame
+from .packets import parse_packet
 
 
 class CapturedCommand(RadioFrequencyCommand):
@@ -76,11 +78,18 @@ async def async_send_stored(
     fussy Manchester remotes (e.g. Mercator FRM97) whose raw captures contain
     noisy frames.
     """
+    if encoded := data.get("b64"):
+        try:
+            raw = b64decode(encoded, validate=True)
+            packet = parse_packet(raw)
+        except (ValueError, TypeError) as err:
+            raise HomeAssistantError(f"Invalid stored RF packet: {err}") from err
+        if packet.matches(raw, data.get("timings")):
+            data = {**data, "timings": packet.timings}
+            frequency = packet.carrier_hz or frequency
     if clean:
         timings = clean_frame(data["timings"]) or _trim_idle(data["timings"])
     else:
         timings = _trim_idle(data["timings"])
-    command = CapturedCommand(
-        frequency=frequency, timings=timings, repeat_count=repeat
-    )
+    command = CapturedCommand(frequency=frequency, timings=timings, repeat_count=repeat)
     await async_send_command(hass, transmitter, command)
