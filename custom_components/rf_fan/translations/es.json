@@ -9,7 +9,10 @@
           "entity_type": "Tipo de entidad principal",
           "transmitter": "Transmisor RF",
           "frequency": "Frecuencia",
-          "transmission_method": "Método de transmisión"
+          "transmission_method": "Cómo enviar la señal RF"
+        },
+        "data_description": {
+          "transmission_method": "El Broadlink RM4 Pro admite ambos métodos, independientemente de la marca del dispositivo que controles. Para transmisores de otras marcas, elige RF genérica."
         }
       },
       "entity_options": {
@@ -169,14 +172,17 @@
       },
       "transmission": {
         "title": "Ajustes de transmisión",
-        "description": "Omitir el barrido solo cambia cómo se aprenden los botones. Broadlink nativo reproduce la señal original. Desactiva la limpieza y la frecuencia forzada para usarlo. Selecciona Listo en el menú para guardar.",
+        "description": "Omitir el barrido solo afecta al aprendizaje. Usa RF genérica para limpiar los pulsos o forzar la frecuencia. Selecciona Listo en el menú para guardar.",
         "data": {
           "transmitter": "Transmisor RF",
-          "transmission_method": "Método de transmisión",
+          "transmission_method": "Cómo enviar la señal RF",
           "frequency": "Frecuencia de aprendizaje y alternativa (Hz)",
           "direct_capture": "Omitir el barrido y aprender en la frecuencia seleccionada",
           "clean_pulses": "Limpiar y repetir la trama (solo RF genérica)",
           "override_frequency": "Forzar esta frecuencia en todos los códigos"
+        },
+        "data_description": {
+          "transmission_method": "El Broadlink RM4 Pro admite ambos métodos, independientemente de la marca del dispositivo que controles. Para transmisores de otras marcas, elige RF genérica."
         }
       },
       "test_saved": {
@@ -205,8 +211,8 @@
   "selector": {
     "transmission_method": {
       "options": {
-        "native_broadlink": "Broadlink nativo",
-        "generic_rf": "RF genérica"
+        "native_broadlink": "Reproducir el paquete original (Broadlink nativo)",
+        "generic_rf": "Reconstruir la señal a partir de los tiempos de los pulsos (RF genérica)"
       }
     }
   }

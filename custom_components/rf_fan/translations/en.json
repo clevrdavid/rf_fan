@@ -9,7 +9,10 @@
           "entity_type": "Primary entity type",
           "transmitter": "RF transmitter",
           "frequency": "Frequency",
-          "transmission_method": "Transmission method"
+          "transmission_method": "How to send the RF signal"
+        },
+        "data_description": {
+          "transmission_method": "Both methods work with a Broadlink RM4 Pro, regardless of the brand of the device you control. For transmitters from other brands, choose Generic RF."
         }
       },
       "entity_options": {
@@ -169,14 +172,17 @@
       },
       "transmission": {
         "title": "Transmission settings",
-        "description": "Skipping the sweep only changes how buttons are learned. Native Broadlink replays the original signal. Leave cleaning and forced frequency off for native replay. Choose Done in the menu to save.",
+        "description": "Skipping the sweep only affects learning. Use Generic RF for pulse cleaning or a forced frequency. Choose Done in the menu to save.",
         "data": {
           "transmitter": "RF transmitter",
-          "transmission_method": "Transmission method",
+          "transmission_method": "How to send the RF signal",
           "frequency": "Learning and fallback frequency (Hz)",
           "direct_capture": "Skip the frequency sweep and learn at the selected frequency",
           "clean_pulses": "Clean and repeat the frame (generic RF only)",
           "override_frequency": "Force this frequency for all codes"
+        },
+        "data_description": {
+          "transmission_method": "Both methods work with a Broadlink RM4 Pro, regardless of the brand of the device you control. For transmitters from other brands, choose Generic RF."
         }
       },
       "test_saved": {
@@ -205,8 +211,8 @@
   "selector": {
     "transmission_method": {
       "options": {
-        "native_broadlink": "Native Broadlink",
-        "generic_rf": "Generic RF"
+        "native_broadlink": "Replay the original packet (Native Broadlink)",
+        "generic_rf": "Rebuild the signal from pulse timings (Generic RF)"
       }
     }
   }
