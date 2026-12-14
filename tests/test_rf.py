@@ -5,17 +5,20 @@ from base64 import b64encode
 from copy import deepcopy
 from types import SimpleNamespace as Obj
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import probatio
-from broadlink_async.remote import pulses_to_rm4_rf
+from broadlink_async.exceptions import ReadError
+from broadlink_async.remote import pulses_to_rm4_rf, rm4pro
 from homeassistant.components import radio_frequency
+from homeassistant.components.broadlink.device import BroadlinkDevice
 from homeassistant.components.broadlink.radio_frequency import (
     BroadlinkRadioFrequency,
     encode_rf_packet,
 )
 from homeassistant.components.broadlink.remote import BroadlinkRemote
 from homeassistant.components.remote import services
+from homeassistant.data_entry_flow import FlowManager
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.rf_fan import (
@@ -128,7 +131,7 @@ class Replay(IsolatedAsyncioTestCase):
     async def send(self, data=None, **options):
         await command.async_send_stored(
             self.hass,
-            {**SETTINGS, **options},
+            {"transmission_method": "native_broadlink", **SETTINGS, **options},
             data if data is not None else {"b64": ENCODED},
         )
 
@@ -184,8 +187,9 @@ class Replay(IsolatedAsyncioTestCase):
 
     async def test_ambiguous(self):
         self.remotes.append(Obj(**{**vars(self.remote), "entity_id": "remote.other"}))
-        await self.send()
-        self.generic.assert_awaited_once()
+        with self.assertRaises(HomeAssistantError):
+            await self.send()
+        self.generic.assert_not_awaited()
         with self.assertRaises(HomeAssistantError):
             await self.send(
                 transmission_method="native_broadlink", remote_entity="remote.a"
@@ -198,25 +202,43 @@ class Replay(IsolatedAsyncioTestCase):
 
     async def test_incompatible_model(self):
         self.model.model = "RM pro+"
-        await self.send()
-        self.generic.assert_awaited_once()
+        with self.assertRaises(HomeAssistantError):
+            await self.send()
+        self.generic.assert_not_awaited()
         self.hass.services.async_call.assert_not_called()
 
     async def test_frequencies(self):
         self.tx.platform = "esphome"
-        await self.send()
+        await self.send(transmission_method="generic_rf")
         self.assertEqual(self.generic.await_args.args[2].frequency, 433420000)
-        await self.send(override_frequency=True)
+        await self.send(override_frequency=True, transmission_method="generic_rf")
         self.assertEqual(self.generic.await_args.args[2].frequency, 433920000)
-        await self.send({"timings": [300, -500], "detected_frequency_hz": 315000000})
+        await self.send(
+            {"timings": [300, -500], "detected_frequency_hz": 315000000},
+            transmission_method="generic_rf",
+        )
         self.assertEqual(self.generic.await_args.args[2].frequency, 315000000)
         with self.assertRaises(HomeAssistantError):
-            await self.send({"timings": [305]}, frequency=900000000)
+            await self.send(
+                {"timings": [305]},
+                frequency=900000000,
+                transmission_method="generic_rf",
+            )
 
     async def test_custom_and_clean(self):
-        await self.send({"timings": [330, -660], "b64": ENCODED})
+        await self.send(
+            {"timings": [330, -660], "b64": ENCODED}, transmission_method="generic_rf"
+        )
         self.assertEqual(self.generic.await_args.args[2].get_raw_timings(), [330, -660])
-        await self.send({"timings": [330, -660, 330, -1600] * 3}, direct_capture=True)
+        timings = [330, -660, 330, -1600] * 3
+        await self.send(
+            {"timings": timings}, transmission_method="generic_rf", direct_capture=True
+        )
+        self.assertEqual(self.generic.await_args.args[2].get_raw_timings(), timings)
+        self.assertEqual(self.generic.await_args.args[2].repeat_count, 0)
+        await self.send(
+            {"timings": timings}, transmission_method="generic_rf", clean_pulses=True
+        )
         cmd = self.generic.await_args.args[2]
         self.assertEqual(cmd.get_raw_timings(), [330, -660, 330, -1800])
         self.assertEqual(cmd.repeat_count, 10)
@@ -237,6 +259,66 @@ class Replay(IsolatedAsyncioTestCase):
             await self.send(transmission_method="generic_rf")
         self.hass.services.async_call.assert_awaited_once()
         self.generic.assert_not_awaited()
+
+    async def migrate(self, data):
+        entry = Obj(data=data, title="Fan", version=2, minor_version=1)
+        update = self.hass.config_entries.async_update_entry
+        update.reset_mock()
+        update.side_effect = lambda entry, **kw: vars(entry).update(kw)
+        for _ in range(2):
+            self.assertTrue(await async_migrate_entry(self.hass, entry))
+        update.assert_called_once()
+        self.assertEqual(entry.minor_version, config_flow.RfFanConfigFlow.MINOR_VERSION)
+        return entry
+
+    async def test_migrate_fixed_route(self):
+        base = {**SETTINGS, "commands": {"off": {"b64": ENCODED}}}
+        for options, method in [
+            ({}, "native_broadlink"),
+            ({"transmission_method": "auto"}, "native_broadlink"),
+            ({"transmission_method": "generic_rf"}, "generic_rf"),
+            ({"override_frequency": True}, "generic_rf"),
+            ({"direct_capture": True}, "generic_rf"),
+            ({"remote_entity": "remote.a"}, "generic_rf"),
+            (
+                {"commands": {"off": {"b64": ENCODED}, "on": {"timings": [300, -600]}}},
+                "generic_rf",
+            ),
+            (
+                {"commands": {"off": {"b64": ENCODED, "timings": [300, -600]}}},
+                "generic_rf",
+            ),
+            ({"commands": {"off": {"b64": "bad!"}}}, "generic_rf"),
+        ]:
+            with self.subTest(options=options):
+                data = {**base, **options}
+                before = deepcopy(data)
+                entry = await self.migrate(data)
+                self.assertEqual(entry.data["transmission_method"], method)
+                self.assertEqual(entry.data["commands"], before["commands"])
+                self.assertEqual(data, before)
+        self.tx.platform = "esphome"
+        entry = await self.migrate(base)
+        self.assertEqual(entry.data["transmission_method"], "generic_rf")
+        entry = await self.migrate({**base, "transmission_method": "native_broadlink"})
+        self.assertEqual(entry.data["transmission_method"], "native_broadlink")
+
+    async def test_only_explicit_methods(self):
+        flow = config_flow.RfFanConfigFlow()
+        flow.hass = self.hass
+        schema = (await flow.async_step_user())["data_schema"]
+        inputs = {"name": "Test", "transmitter": TX}
+        with self.assertRaises(probatio.Invalid):
+            schema(inputs)
+        with self.assertRaises(probatio.Invalid):
+            schema({**inputs, "transmission_method": "auto"})
+        with self.assertRaises(HomeAssistantError):
+            await self.send(transmission_method="auto")
+        for options in ({"clean_pulses": True}, {"override_frequency": True}):
+            with self.assertRaises(HomeAssistantError):
+                await self.send(**options)
+        self.generic.assert_not_awaited()
+        self.hass.services.async_call.assert_not_awaited()
 
     async def test_migration_and_entities(self):
         data = {
@@ -286,7 +368,12 @@ class Replay(IsolatedAsyncioTestCase):
         flow.hass = self.hass
         form = await flow.async_step_user()
         inputs = form["data_schema"](
-            {"name": "Power", "entity_type": "button", "transmitter": TX}
+            {
+                "name": "Power",
+                "entity_type": "button",
+                "transmitter": TX,
+                "transmission_method": "generic_rf",
+            }
         )
         await flow.async_step_user(inputs)
         result = await flow.async_step_entity_options({})
@@ -303,7 +390,11 @@ class Replay(IsolatedAsyncioTestCase):
         flow = config_flow.RfFanOptionsFlow()
         flow.hass = self.hass
         flow.handler = "test"
-        data = {**SETTINGS, "commands": {"off": {"b64": ENCODED}}}
+        data = {
+            **SETTINGS,
+            "transmission_method": "native_broadlink",
+            "commands": {"off": {"b64": ENCODED}},
+        }
         self.hass.config_entries.async_get_known_entry.return_value = Obj(data=data)
         await flow.async_step_init()
         form = await flow.async_step_transmission()
@@ -316,14 +407,28 @@ class Replay(IsolatedAsyncioTestCase):
         self.assertEqual(saved["commands"], data["commands"])
         self.assertEqual(saved["transmission_method"], "generic_rf")
 
-    async def test_learning(self):
-        self.hass.data["broadlink"] = Obj(devices={"a": Mock(), "b": self.device})
+    def learner(self, *responses):
+        """Use Core and the real RM4 Pro learning loop, mocking only device I/O."""
+        device = BroadlinkDevice(self.hass, Obj(data={"mac": "001122334455"}))
+        device.update_manager = Obj(available=True)
+        device.api = rm4pro(("127.0.0.1", 80), "001122334455", 0x520B)
+        device.api._send = AsyncMock(side_effect=responses)
+        self.hass.data["broadlink"] = Obj(devices={"a": Mock(), "b": device})
         self.hass.async_create_task = asyncio.create_task
-        self.device.async_request.side_effect = [None, (True, 433.42), None, RAW]
+        return device
+
+    async def test_learning(self):
+        carrier = (433420).to_bytes(4, "little")
+        device = self.learner(None, b"\x01" + carrier, None, RAW, None)
         flow = config_flow.RfFanConfigFlow()
         flow.hass = self.hass
         await flow.async_step_user(
-            {**SETTINGS, "name": "Power", "entity_type": "button"}
+            {
+                **SETTINGS,
+                "name": "Power",
+                "entity_type": "button",
+                "transmission_method": "native_broadlink",
+            }
         )
         with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
             await flow.async_step_entity_options({})
@@ -335,8 +440,204 @@ class Replay(IsolatedAsyncioTestCase):
             result["data"]["commands"]["custom_power"]["detected_frequency_hz"],
             433420000,
         )
-        self.device.async_request.assert_any_await(
-            self.device.api.find_rf_packet, 433.42
+        self.assertEqual(
+            device.api._send.await_args_list,
+            [call(0x19), call(0x1A), call(0x1B, carrier), call(0x04), call(0x1E)],
+        )
+
+    async def test_native_direct_learning_and_replay(self):
+        raw = pulses_to_rm4_rf([305, -609, 305, -12000], 433.92)
+        # No data yet, then a stray IR packet, then a valid RF capture.
+        device = self.learner(
+            None, ReadError(), bytes.fromhex("260002000102"), None, raw, None
+        )
+
+        class Manager(FlowManager):
+            async def async_create_flow(self, handler, *, context, data):
+                flow = config_flow.RfFanConfigFlow()
+                flow.init_step = "user"
+                return flow
+
+            async def async_finish_flow(self, flow, result):
+                return result
+
+        manager = Manager(self.hass)
+        changed = asyncio.Event()
+        self.hass.bus.async_fire_internal.side_effect = lambda *_: changed.set()
+        flow_id = (await manager.async_init("rf_fan", context={"source": "user"}))[
+            "flow_id"
+        ]
+        form = await manager.async_configure(
+            flow_id,
+            {
+                "transmitter": TX,
+                "name": "Power",
+                "entity_type": "button",
+                "transmission_method": "native_broadlink",
+            },
+        )
+        inputs = form["data_schema"]({"direct_capture": True})
+        self.assertNotIn("clean_pulses", inputs)
+        with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
+            progress = await manager.async_configure(flow_id, inputs)
+            self.assertEqual(progress["progress_action"], "press")
+            self.assertEqual(
+                progress["description_placeholders"]["frequency"], "433.92"
+            )
+            await asyncio.wait_for(changed.wait(), timeout=1)
+            result = await manager.async_configure(flow_id)
+        self.assertEqual(result["step_id"], "learn_result")
+        arm = call(0x1B, (433920).to_bytes(4, "little"))
+        self.assertEqual(
+            device.api._send.await_args_list,
+            [arm, call(0x04), call(0x04), arm, call(0x04), call(0x1E)],
+        )
+        self.assertFalse(device.api.capture_active)
+        await manager.async_configure(flow_id, {"next_step_id": "test"})
+        data = (await manager.async_configure(flow_id, {"next_step_id": "confirm"}))[
+            "data"
+        ]
+        self.assertTrue(data["direct_capture"])
+        self.assertFalse(data["clean_pulses"])
+        saved = data["commands"]["custom_power"]
+        encoded = b64encode(raw).decode()
+        self.assertEqual(saved["b64"], encoded)
+        self.assertNotIn("detected_frequency_hz", saved)
+        self.hass.services.async_call.assert_awaited_once_with(
+            "remote",
+            "send_command",
+            {"entity_id": "remote.b", "command": "b64:" + encoded, "num_repeats": 1},
+            blocking=True,
+        )
+        self.generic.assert_not_awaited()
+
+    async def test_native_retry_direct_after_sweep_timeout(self):
+        device = self.learner(None, None, None, RAW, None)
+        flow = config_flow.RfFanConfigFlow()
+        flow.hass = self.hass
+        await flow.async_step_user(
+            {
+                **SETTINGS,
+                "name": "Power",
+                "entity_type": "button",
+                "transmission_method": "native_broadlink",
+            }
+        )
+        with patch.object(rf, "LEARNING_TIMEOUT", 0.01):
+            await flow.async_step_entity_options({})
+            result = await flow.async_step_learn()
+        self.assertEqual(result["step_id"], "learn_error")
+        self.assertIn(
+            "retry_direct", (await flow.async_step_learn_error())["menu_options"]
+        )
+        with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
+            await flow.async_step_retry_direct()
+            result = await flow.async_step_learn()
+        self.assertEqual(result["step_id"], "learn_result")
+        self.assertEqual(device.api._send.await_args_list[:2], [call(0x19), call(0x1E)])
+        await flow.async_step_test()
+        self.hass.services.async_call.assert_awaited_once()
+        self.generic.assert_not_awaited()
+
+    async def test_native_direct_options_for_legacy_entry(self):
+        data = {
+            **SETTINGS,
+            "commands": {"off": {"b64": ENCODED}},
+            "direct_capture": True,
+        }
+        flow = config_flow.RfFanOptionsFlow()
+        flow.hass = self.hass
+        flow.handler = "test"
+        entry = await self.migrate(data)
+        self.hass.config_entries.async_get_known_entry.return_value = entry
+        await flow.async_step_init()
+        form = await flow.async_step_transmission()
+        inputs = form["data_schema"]({"transmission_method": "native_broadlink"})
+        self.assertTrue(inputs["clean_pulses"])
+        invalid = await flow.async_step_transmission(inputs)
+        self.assertEqual(invalid["errors"]["base"], "native_transform")
+        inputs["clean_pulses"] = False
+        self.assertTrue(inputs["direct_capture"])
+        await flow.async_step_transmission(inputs)
+        await flow.async_step_test_saved({"button": "off"})
+        self.hass.services.async_call.assert_awaited_once()
+        self.generic.assert_not_awaited()
+        self.learner(None, RAW, None)
+        form = await flow.async_step_relearn()
+        replay_inputs = form["data_schema"]({"button": "off"})
+        self.assertTrue(replay_inputs["direct_capture"])
+        with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
+            progress = await flow.async_step_relearn(replay_inputs)
+            self.assertEqual(progress["progress_action"], "press")
+            await flow.async_step_learn()
+        await flow.async_step_confirm()
+        await flow.async_step_finish()
+        saved = self.hass.config_entries.async_update_entry.call_args.kwargs["data"]
+        self.assertEqual(saved["transmission_method"], "native_broadlink")
+        self.assertTrue(saved["direct_capture"])
+        self.assertFalse(saved["clean_pulses"])
+        self.assertEqual(saved["commands"]["off"]["b64"], ENCODED)
+
+    async def test_direct_window_cancel_and_timeout(self):
+        device = self.learner(None, None, None, None)
+        task = asyncio.create_task(rf.async_capture_packet(device, 433.92))
+        await asyncio.sleep(0)
+        self.assertTrue(device.api.capture_active)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        with (
+            patch.object(rf, "LEARNING_TIMEOUT", 0.01),
+            self.assertRaises(TimeoutError),
+        ):
+            await rf.async_capture_packet(device, 433.92)
+        arm = call(0x1B, (433920).to_bytes(4, "little"))
+        self.assertEqual(device.api._send.await_args_list, [arm, call(0x1E)] * 2)
+        self.assertFalse(device.api.capture_active)
+        self.assertFalse(rf._BUSY)
+
+    async def test_relearn_direct_can_retry_with_sweep(self):
+        carrier = (433420).to_bytes(4, "little")
+        self.learner(None, None, None, b"\x01" + carrier, None, RAW, None)
+        flow = config_flow.RfFanOptionsFlow()
+        flow.hass = self.hass
+        flow.handler = "test"
+        data = {
+            **SETTINGS,
+            "transmission_method": "native_broadlink",
+            "commands": {"off": {"b64": ENCODED}},
+        }
+        self.hass.config_entries.async_get_known_entry.return_value = Obj(data=data)
+        await flow.async_step_init()
+        form = await flow.async_step_relearn()
+        inputs = form["data_schema"]({"button": "off", "direct_capture": True})
+        with patch.object(rf, "LEARNING_TIMEOUT", 0.01):
+            progress = await flow.async_step_relearn(inputs)
+            self.assertEqual(progress["progress_action"], "press")
+            result = await flow.async_step_learn()
+        self.assertEqual(result["step_id"], "learn_error")
+        self.assertIn(
+            "retry_sweep", (await flow.async_step_learn_error())["menu_options"]
+        )
+        with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
+            progress = await flow.async_step_retry_sweep()
+            self.assertEqual(progress["progress_action"], "sweep")
+            await flow.async_step_learn()
+            await flow.async_step_learn_press({})
+            result = await flow.async_step_learn_capture()
+        self.assertEqual(result["step_id"], "learn_result")
+        await flow.async_step_test()
+        self.hass.services.async_call.assert_awaited_once()
+        self.generic.assert_not_awaited()
+        self.hass.config_entries.async_update_entry.assert_not_called()
+
+    async def test_lock_without_reported_frequency(self):
+        device = self.learner(None, ReadError(), RAW)
+        with patch.object(rf.asyncio, "sleep", new_callable=AsyncMock):
+            data = await rf.async_capture_packet(device)
+        self.assertEqual(data["b64"], ENCODED)
+        self.assertEqual(
+            device.api._send.await_args_list, [call(0x1B, b""), call(0x04), call(0x04)]
         )
 
     async def test_learning_busy_timeout_cancel(self):
@@ -402,7 +703,12 @@ class Replay(IsolatedAsyncioTestCase):
         flow = config_flow.RfFanConfigFlow()
         flow.hass = self.hass
         step = await flow.async_step_user(
-            {**SETTINGS, "name": "Power", "entity_type": "button"}
+            {
+                **SETTINGS,
+                "name": "Power",
+                "entity_type": "button",
+                "transmission_method": "native_broadlink",
+            }
         )
         self.assertEqual(step["step_id"], "remote")
         await flow.async_step_remote({"remote_entity": "remote.other"})

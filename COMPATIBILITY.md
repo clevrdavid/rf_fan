@@ -52,9 +52,9 @@ The length counts bytes after offset 4. Zero introduces a big-endian
 16-bit tick count. RF Fan rounds to the nearest microsecond for Core's
 inverse conversion, validates lengths and rejects zero durations. It ignores
 transport padding and retains in-payload spaces. The driver's IR tail is
-not a universal RF terminator. Direct capture still chooses a Mercator
-consensus frame and requests ten additional sends. Automatic mode keeps
-edited timings on the generic route. A legacy timing comparison recognizes
+not a universal RF terminator. Optional Generic RF cleaning chooses a Mercator
+consensus frame and requests ten additional sends. Direct capture only controls
+learning. A legacy timing comparison recognizes
 old decoder output without modifying stored data.
 
 ### Reproduction with synthetic input
@@ -81,7 +81,7 @@ including cases where generic trimming would change a long final space.
 normalize a single command into a list.
 [The Broadlink handler](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/broadlink/remote.py)
 decodes `b64:` and sends bytes directly. RF Fan requests one service repeat.
-Automatic mode requires a matching registry device and config entry with
+Native Broadlink requires a matching registry device and config entry with
 a recognized model. RM4 carrier packets are restricted to RM4 Pro and RM4C
 Pro. Unknown models use generic RF when possible. An off or unavailable
 selected remote raises an error. No send failure triggers a second send.
@@ -92,6 +92,10 @@ accesses Core's [loaded device wrapper](https://github.com/home-assistant/core/b
 and imports the driver's polling exceptions lazily. This private interface
 may change. The adapter uses Core's authentication and requests, serializes
 RF Fan sessions per device and bounds active learning phases to 30 seconds.
+With a known carrier, it uses the driver's
+[`capture_rf` window](https://pypi.org/project/broadlink-async/1.4.1/)
+for polling, re-arming and cleanup. Older units that report a lock without
+a carrier retain the two-stage capture path to avoid a second sweep.
 Other applications and Core's independent learning action do not share that
 reservation. No storage file access is required.
 
@@ -122,13 +126,15 @@ exercised, without a full November runtime. No physical RF tests have run.
 - [ ] Confirm the official Broadlink integration loads, both associated
       entities are available and the remote is on. Check a second RM stays idle.
 - [ ] Run the manual Base64 action once for a known discrete command. Verify
-      the receiver itself responds. Compare Automatic and Native with that code.
+      the receiver itself responds. Compare Native Broadlink with that code.
 - [ ] Test Generic RF on the same command. Compare the packet carrier with a
       known correct manual override if necessary. Record model, firmware,
       Core version, mode and observed response, without publishing raw codes.
 - [ ] Check speeds, Off, light toggle, cover controls and buttons. Verify one
       toggle per press. Check a cleaned direct capture separately.
-- [ ] Cancel a sweep, retry, test before saving and restart. Confirm IDs,
+- [ ] Cancel a sweep, retry with **Skip the frequency sweep** in Native
+      Broadlink, and check that a single press is captured at the configured
+      frequency. Test before saving and restart. Confirm IDs,
       dashboards, automations and earlier commands survive.
 - [ ] Turn the paired remote off. Confirm native sends report an error and
       no second transmitter or route fires. Restore the remote.
@@ -168,6 +174,6 @@ Recover the original carrier and timings in memory, retain existing entity
 and command identifiers, and let users test either route before saving.
 Keep raw capture isolated until the public learning API returns a packet.
 
-Relates to #9 and #8. Twenty automated tests pass with Core 2026.12.2 and
+Relates to #9 and #8. Automated tests pass with Core 2026.12.2 and
 mocked hardware. Physical RM4 Pro confirmation and GitHub validation remain
 outstanding.

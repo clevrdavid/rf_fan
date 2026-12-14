@@ -7,8 +7,12 @@
 - Address the December RM4 Pro encoder change by replaying compatible raw
   packets through the paired remote. Correct the carrier, pulse offset,
   repeat interpretation and timing conversion for generic replay.
-- Preserve stored commands and IDs. Version 2 entries use Automatic without
-  a rewrite. Keep v1 custom button conversion idempotent.
+- Allow single-press learning at a known frequency with Native Broadlink.
+  Separate skipping the sweep from Generic RF cleaning. Retry either learning
+  method after a timeout.
+- Remove Automatic. Entry schema 2.2 preserves explicit choices and migrates
+  older entries to one fixed method, Native Broadlink or Generic RF, without
+  rewriting commands or IDs. Keep v1 custom button conversion idempotent.
 - Add route selection, frequency override, saved-command testing, multi-device
   learning selection, manual generic input and English/Spanish prompts.
 - Fix empty learning queues for standalone buttons and honor the Stop setting

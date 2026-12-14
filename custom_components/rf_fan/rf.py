@@ -11,6 +11,8 @@ import asyncio
 import logging
 from base64 import b64encode
 from collections.abc import Awaitable, Callable
+from contextlib import aclosing
+from functools import partial
 from importlib import import_module
 from typing import Any
 
@@ -42,7 +44,12 @@ def find_rf_devices(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
-async def _learn[T](device: Any, operation: Callable[[], Awaitable[T]]) -> T:
+async def _learn[T](
+    device: Any,
+    operation: Callable[[], Awaitable[T]],
+    *,
+    cancel_on_error: bool = True,
+) -> T:
     """One operation per learner. Each capture explicitly retunes the radio."""
     key = device.mac_address
     if key in _BUSY or key in _RESERVED:
@@ -54,6 +61,9 @@ async def _learn[T](device: Any, operation: Callable[[], Awaitable[T]]) -> T:
         async with asyncio.timeout(LEARNING_TIMEOUT):
             return await operation()
     except (Exception, asyncio.CancelledError):
+        if not cancel_on_error:
+            # capture_rf owns its window, including cancellation and release.
+            raise
         try:
             async with asyncio.timeout(5):
                 await device.async_request(device.api.cancel_sweep_frequency)
@@ -72,7 +82,7 @@ async def async_sweep_frequency(
     async def sweep() -> float | None:
         await device.async_request(device.api.sweep_frequency)
         while True:
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.5)
             found, mhz = await device.async_request(device.api.check_frequency)
             if found:
                 return mhz or None
@@ -83,29 +93,58 @@ async def async_sweep_frequency(
     return mhz
 
 
+def _capture_data(raw: bytes) -> dict[str, Any]:
+    """Keep the device's exact packet for native replay and decode for generic RF."""
+    packet = parse_packet(raw)
+    return {
+        "b64": b64encode(raw).decode("ascii"),
+        "timings": packet.timings,
+        "repeat": packet.repeat,
+        "length": len(packet.timings),
+    }
+
+
+async def _capture_at_frequency(api: Any, frequency: float) -> dict[str, Any]:
+    """Let Core's driver poll, re-arm and close the known-carrier window."""
+    # _learn owns the deadline. Keep listening if the first packet isn't valid RF.
+    window = api.capture_rf(window=0, frequency=frequency, stop_after_first=False)
+    async with aclosing(window):
+        async for signal in window:
+            try:
+                return _capture_data(signal.packet)
+            except ValueError as err:
+                _LOGGER.debug(
+                    "Ignoring invalid RF capture at %s MHz: %s", frequency, err
+                )
+    raise TimeoutError("Broadlink stopped listening before a valid RF signal arrived")
+
+
 async def async_capture_packet(
     device: Any, frequency: float | None = None, *, owner: object | None = None
 ) -> dict[str, Any]:
     """Capture at the specified MHz using the already authenticated device."""
 
-    async def capture() -> dict[str, Any]:
-        # Import only during raw learning, after Core has loaded its driver.
+    if owner is not None:
+        release_learner(device, owner)
+    if frequency is not None:
+        return await _learn(
+            device,
+            partial(device.async_request, _capture_at_frequency, device.api, frequency),
+            cancel_on_error=False,
+        )
+
+    async def capture_locked() -> dict[str, Any]:
+        # Older devices may report a lock without returning MHz. Passing None
+        # to capture_rf would start another sweep and lose the current lock.
         errors = await asyncio.to_thread(import_module, "broadlink_async.exceptions")
-        await device.async_request(device.api.find_rf_packet, frequency)
+        await device.async_request(device.api.find_rf_packet, None)
         while True:
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.5)
             try:
                 raw = await device.async_request(device.api.check_data)
             except (errors.ReadError, errors.StorageError):
                 continue
-            packet = parse_packet(raw)
-            return {
-                "b64": b64encode(raw).decode("ascii"),
-                "timings": packet.timings,
-                "repeat": packet.repeat,
-                "length": len(packet.timings),
-            }
+            if raw:
+                return _capture_data(raw)
 
-    if owner is not None:
-        release_learner(device, owner)
-    return await _learn(device, capture)
+    return await _learn(device, capture_locked)

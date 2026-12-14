@@ -4,7 +4,10 @@ Layout and tick follow broadlink_async.remote 1.4.1 (is_rm4_rf_packet,
 rf_carrier_mhz, data_to_pulses). Reject truncated data instead of clipping it.
 """
 
+from base64 import b64decode
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 _TICK_US = 8192 / 269
 
@@ -68,3 +71,14 @@ def parse_packet(raw: bytes) -> Packet:
     if kind not in {0xB2, 0xB4, 0xD7}:
         raise ValueError(f"Unsupported RF format 0x{kind:02X}")
     return Packet(_pulses(payload, _TICK_US), flags, None, kind)
+
+
+def original_packet(data: Mapping[str, Any]) -> Packet | None:
+    """Return a validated original capture unless the timings were customized."""
+    if not isinstance(data, Mapping):
+        raise TypeError("Invalid stored RF command")
+    if not (encoded := data.get("b64")):
+        return None
+    raw = b64decode(encoded, validate=True)
+    packet = parse_packet(raw)
+    return packet if packet.matches(raw, data.get("timings")) else None
