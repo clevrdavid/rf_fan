@@ -2,7 +2,7 @@
 
 A learn-and-replay Home Assistant integration for RF devices: capture your
 remote's codes with a Broadlink RM Pro / RM4 Pro through a guided wizard, then
-transmit them via Home Assistant's native ``radio_frequency`` platform.
+transmit them through Home Assistant's remote or radio_frequency platform.
 Fans, covers (blinds/awnings), lights and buttons are all set up from the UI.
 """
 
@@ -38,25 +38,38 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         legacy_customs = data.pop(CONF_CUSTOMS, [])
         sub_entities = list(data.get(CONF_SUB_ENTITIES, []))
 
+        existing = {
+            sub.get("key_prefix")
+            for sub in sub_entities
+            if sub.get("entity_type") == ENTITY_TYPE_BUTTON
+        }
         for custom in legacy_customs:
-            # Only migrate if the key actually has a learned code stored.
-            if custom.get("key") in data.get("commands", {}):
-                sub_entities.append({
+            key = custom.get("key")
+            if key in existing:
+                continue
+            if not key or key not in data.get("commands", {}):
+                # Keep unlearned definitions, too.
+                data.setdefault(CONF_CUSTOMS, []).append(custom)
+                continue
+            sub_entities.append(
+                {
                     "entity_type": ENTITY_TYPE_BUTTON,
-                    "name": custom["name"],
-                    # For buttons the key_prefix IS the command key itself.
-                    "key_prefix": custom["key"],
-                })
+                    "name": custom.get("name") or key,
+                    "key_prefix": key,
+                }
+            )
+            existing.add(key)
 
         data[CONF_SUB_ENTITIES] = sub_entities
 
-        hass.config_entries.async_update_entry(entry, data=data, version=2)
         _LOGGER.info(
             "rf_fan: migration complete — %d custom button(s) converted to sub-entities",
-            len(legacy_customs),
+            len(sub_entities) - len(entry.data.get(CONF_SUB_ENTITIES, [])),
         )
 
-    return True
+        hass.config_entries.async_update_entry(entry, data=data, version=2)
+
+    return entry.version <= 2
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

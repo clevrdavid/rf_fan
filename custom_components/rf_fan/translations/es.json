@@ -8,7 +8,8 @@
           "name": "Nombre del dispositivo",
           "entity_type": "Tipo de entidad principal",
           "transmitter": "Transmisor RF",
-          "frequency": "Frecuencia"
+          "frequency": "Frecuencia",
+          "transmission_method": "Método de transmisión"
         }
       },
       "entity_options": {
@@ -42,6 +43,29 @@
           "retry": "Intentar de nuevo",
           "retry_direct": "Capturar sin el barrido"
         }
+      },
+      "remote": {
+        "title": "Selecciona el mando asociado",
+        "data": {
+          "remote_entity": "Mando Broadlink"
+        }
+      },
+      "learner": {
+        "title": "Selecciona el Broadlink para aprender",
+        "data": {
+          "learner": "Dispositivo de aprendizaje"
+        }
+      },
+      "manual": {
+        "title": "Introduce los tiempos de {button}",
+        "description": "No hay un Broadlink disponible. Introduce microsegundos alternos, por ejemplo 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Tiempos (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Error de prueba",
+        "description": "Error de envío ({error}). Envía para volver al código capturado."
       }
     },
     "progress": {
@@ -50,10 +74,12 @@
       "press": "Pulsa **{button}** una vez en tu mando para capturarlo."
     },
     "abort": {
-      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Configura tu RM4 Pro (o similar) en la integración de Broadlink primero."
+      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Configura tu RM4 Pro (o similar) en la integración de Broadlink primero.",
+      "no_remote": "No hay mando Broadlink asociado. Actívalo o elige Automático."
     },
     "error": {
-      "learn_failed": "El aprendizaje ha fallado. Por favor, inténtalo de nuevo."
+      "learn_failed": "El aprendizaje ha fallado. Por favor, inténtalo de nuevo.",
+      "invalid_timings": "Alterna pulsos positivos y pausas negativas."
     }
   },
   "options": {
@@ -63,7 +89,9 @@
         "menu_options": {
           "relearn": "Reaprender un botón",
           "add_entity": "Añadir una nueva entidad",
-          "finish": "Hecho"
+          "finish": "Hecho",
+          "transmission": "Ajustes de transmisión",
+          "test_saved": "Probar un comando guardado"
         }
       },
       "relearn": {
@@ -111,6 +139,47 @@
           "retry": "Intentar de nuevo",
           "retry_direct": "Capturar sin el barrido"
         }
+      },
+      "remote": {
+        "title": "Selecciona el mando asociado",
+        "data": {
+          "remote_entity": "Mando Broadlink"
+        }
+      },
+      "learner": {
+        "title": "Selecciona el Broadlink para aprender",
+        "data": {
+          "learner": "Dispositivo de aprendizaje"
+        }
+      },
+      "manual": {
+        "title": "Introduce los tiempos de {button}",
+        "description": "No hay un Broadlink disponible. Introduce microsegundos alternos, por ejemplo 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Tiempos (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Error de prueba",
+        "description": "Error de envío ({error}). Envía para volver al código capturado."
+      },
+      "transmission": {
+        "title": "Ajustes de transmisión",
+        "description": "La limpieza y el ajuste manual de frecuencia usan RF genérica. Selecciona Listo en el menú para guardar.",
+        "data": {
+          "transmitter": "Transmisor RF",
+          "transmission_method": "Método de transmisión",
+          "frequency": "Frecuencia alternativa (Hz)",
+          "override_frequency": "Forzar esta frecuencia en todos los códigos",
+          "direct_capture": "Captura directa y repetición de trama limpia"
+        }
+      },
+      "test_saved": {
+        "title": "Probar un comando guardado",
+        "description": "Envía para transmitir una vez con los ajustes pendientes.",
+        "data": {
+          "button": "Botón"
+        }
       }
     },
     "progress": {
@@ -119,7 +188,22 @@
       "press": "Pulsa **{button}** una vez en tu mando para capturarlo."
     },
     "abort": {
-      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Asegúrate de que tu Broadlink está en línea."
+      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Asegúrate de que tu Broadlink está en línea.",
+      "no_remote": "No hay mando Broadlink asociado. Actívalo o elige Automático."
+    },
+    "error": {
+      "invalid_timings": "Alterna pulsos positivos y pausas negativas.",
+      "native_transform": "Elige Automático o RF genérica para señales modificadas.",
+      "test_failed": "No se pudo enviar. Comprueba la disponibilidad, la frecuencia y el registro."
+    }
+  },
+  "selector": {
+    "transmission_method": {
+      "options": {
+        "auto": "Automático",
+        "native_broadlink": "Broadlink nativo",
+        "generic_rf": "RF genérica"
+      }
     }
   }
 }

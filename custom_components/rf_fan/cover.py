@@ -7,23 +7,20 @@ from typing import Any
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .command import async_send_stored
 from .const import (
-    CLEAN_REPEAT,
     CMD_CLOSE,
     CMD_OPEN,
     CMD_STOP,
     CONF_COMMANDS,
-    CONF_DIRECT,
-    CONF_FREQUENCY,
     CONF_HAS_STOP,
     CONF_NAME,
     CONF_SUB_ENTITIES,
-    CONF_TRANSMITTER,
     DOMAIN,
     ENTITY_TYPE_COVER,
 )
@@ -51,7 +48,12 @@ async def async_setup_entry(
     for sub in data.get(CONF_SUB_ENTITIES, []):
         if sub.get("entity_type") == ENTITY_TYPE_COVER:
             entities.append(
-                RfCover(entry, name=sub["name"], key_prefix=sub["key_prefix"])
+                RfCover(
+                    entry,
+                    name=sub["name"],
+                    key_prefix=sub["key_prefix"],
+                    has_stop=sub.get("has_stop", False),
+                )
             )
 
     if entities:
@@ -69,13 +71,17 @@ class RfCover(CoverEntity, RestoreEntity):
     _attr_assumed_state = True
 
     def __init__(
-        self, entry: ConfigEntry, name: str, key_prefix: str
+        self,
+        entry: ConfigEntry,
+        name: str,
+        key_prefix: str,
+        has_stop: bool | None = None,
     ) -> None:
         self._commands: dict[str, Any] = entry.data[CONF_COMMANDS]
-        self._transmitter: str = entry.data[CONF_TRANSMITTER]
-        self._frequency: int = entry.data[CONF_FREQUENCY]
-        self._direct: bool = entry.data.get(CONF_DIRECT, False)
-        self._has_stop: bool = entry.data.get(CONF_HAS_STOP, False)
+        self._settings = entry.data
+        self._has_stop = (
+            entry.data.get(CONF_HAS_STOP, False) if has_stop is None else has_stop
+        )
         self._key_prefix = key_prefix
         self._attr_name = name
         uid_suffix = f"cover_{key_prefix}" if key_prefix else "cover"
@@ -106,15 +112,8 @@ class RfCover(CoverEntity, RestoreEntity):
         key = self._k(cmd)
         command = self._commands.get(key)
         if not command:
-            return
-        await async_send_stored(
-            self.hass,
-            self._transmitter,
-            command,
-            self._frequency,
-            clean=self._direct,
-            repeat=CLEAN_REPEAT if self._direct else 0,
-        )
+            raise HomeAssistantError(f"Command {key} not learned")
+        await async_send_stored(self.hass, self._settings, command)
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         await self._send(CMD_OPEN)

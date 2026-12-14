@@ -24,9 +24,9 @@ CONF_HAS_ON = "has_on_button"
 CONF_HAS_STOP = "has_stop_button"
 
 # Light-specific
-CONF_LIGHT_MODE = "light_mode"         # "toggle" | "on_off"
+CONF_LIGHT_MODE = "light_mode"  # "toggle" | "on_off"
 
-CONF_CUSTOMS = "customs"               # stored list of {"key", "name"}
+CONF_CUSTOMS = "customs"  # stored list of {"key", "name"}
 CONF_COMMANDS = "commands"
 CONF_DIRECT = "direct_capture"  # skip the frequency sweep, listen at the set freq
 
@@ -53,3 +53,10 @@ LIGHT_MODE_ON_OFF = "on_off"
 
 # Times to repeat a de-noised consensus frame for direct-capture remotes.
 CLEAN_REPEAT = 10
+
+CONF_METHOD = "transmission_method"
+CONF_REMOTE = "remote_entity"
+CONF_OVERRIDE = "override_frequency"
+AUTO = "auto"
+NATIVE = "native_broadlink"
+GENERIC = "generic_rf"

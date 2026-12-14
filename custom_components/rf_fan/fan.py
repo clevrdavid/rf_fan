@@ -19,17 +19,13 @@ from homeassistant.util.percentage import (
 
 from .command import async_send_stored
 from .const import (
-    CLEAN_REPEAT,
     CMD_OFF,
     CMD_ON,
     CONF_COMMANDS,
-    CONF_DIRECT,
-    CONF_FREQUENCY,
     CONF_HAS_ON,
     CONF_NAME,
     CONF_SPEED_COUNT,
     CONF_SUB_ENTITIES,
-    CONF_TRANSMITTER,
     DOMAIN,
     ENTITY_TYPE_FAN,
 )
@@ -46,23 +42,27 @@ async def async_setup_entry(
 
     primary_type = data.get("entity_type", ENTITY_TYPE_FAN)
     if primary_type == ENTITY_TYPE_FAN:
-        entities.append(RfFan(
-            entry,
-            name=data[CONF_NAME],
-            key_prefix="",
-            speed_count=data.get(CONF_SPEED_COUNT, 3),
-            has_on=data.get(CONF_HAS_ON, False),
-        ))
+        entities.append(
+            RfFan(
+                entry,
+                name=data[CONF_NAME],
+                key_prefix="",
+                speed_count=data.get(CONF_SPEED_COUNT, 3),
+                has_on=data.get(CONF_HAS_ON, False),
+            )
+        )
 
     for sub in data.get(CONF_SUB_ENTITIES, []):
         if sub.get("entity_type") == ENTITY_TYPE_FAN:
-            entities.append(RfFan(
-                entry,
-                name=sub["name"],
-                key_prefix=sub["key_prefix"],
-                speed_count=sub.get("speed_count", 3),
-                has_on=sub.get("has_on", False),
-            ))
+            entities.append(
+                RfFan(
+                    entry,
+                    name=sub["name"],
+                    key_prefix=sub["key_prefix"],
+                    speed_count=sub.get("speed_count", 3),
+                    has_on=sub.get("has_on", False),
+                )
+            )
 
     if entities:
         async_add_entities(entities)
@@ -91,12 +91,10 @@ class RfFan(FanEntity, RestoreEntity):
     ) -> None:
         """Initialise from the config entry's learned commands."""
         data = entry.data
-        self._transmitter: str = data[CONF_TRANSMITTER]
-        self._frequency: int = data[CONF_FREQUENCY]
+        self._settings = entry.data
         self._commands: dict[str, Any] = data[CONF_COMMANDS]
         self._speed_count = speed_count
         self._has_on = has_on
-        self._direct: bool = data.get(CONF_DIRECT, False)
         self._key_prefix = key_prefix
         self._attr_name = name if key_prefix else None
         uid_suffix = f"fan_{key_prefix}" if key_prefix else "fan"
@@ -131,21 +129,14 @@ class RfFan(FanEntity, RestoreEntity):
         """Transmit a learned command by key."""
         command = self._commands.get(key)
         if not command:
-            raise HomeAssistantError(
-                f"Command '{key}' not learned."
-            )
-        await async_send_stored(
-            self.hass,
-            self._transmitter,
-            command,
-            self._frequency,
-            clean=self._direct,
-            repeat=CLEAN_REPEAT if self._direct else 0,
-        )
+            raise HomeAssistantError(f"Command '{key}' not learned.")
+        await async_send_stored(self.hass, self._settings, command)
 
     def _speed_from_percentage(self, percentage: int) -> int:
         """Map a percentage to a discrete speed 1..speed_count."""
-        speed = math.ceil(percentage_to_ranged_value((1, self._speed_count), percentage))
+        speed = math.ceil(
+            percentage_to_ranged_value((1, self._speed_count), percentage)
+        )
         return max(1, min(self._speed_count, speed))
 
     async def async_set_percentage(self, percentage: int) -> None:
@@ -156,7 +147,9 @@ class RfFan(FanEntity, RestoreEntity):
         speed = self._speed_from_percentage(percentage)
         await self._send(self._pk(f"speed_{speed}"))
         self._attr_is_on = True
-        self._attr_percentage = ranged_value_to_percentage((1, self._speed_count), speed)
+        self._attr_percentage = ranged_value_to_percentage(
+            (1, self._speed_count), speed
+        )
         self.async_write_ha_state()
 
     async def async_turn_on(
