@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64encode
+from importlib import import_module
 import logging
 import time
 from typing import Any
-
-from broadlink.exceptions import ReadError, StorageError
 
 from homeassistant.core import HomeAssistant
 
@@ -111,6 +110,12 @@ async def async_capture_packet(
     ``TimeoutError``.
     """
     api = device.api
+    # Core owns the optional driver. Match its exception types, including on
+    # older releases where the integration used the broadlink namespace.
+    namespace = type(api).__module__.partition(".")[0]
+    if namespace not in {"broadlink_async", "broadlink"}:
+        raise ValueError("Unsupported Broadlink learning API")
+    errors = await asyncio.to_thread(import_module, f"{namespace}.exceptions")
     await device.async_request(api.find_rf_packet, frequency)
     if frequency:
         _LOGGER.debug(
@@ -123,7 +128,7 @@ async def async_capture_packet(
         await asyncio.sleep(1)
         try:
             code = await device.async_request(api.check_data)
-        except (ReadError, StorageError):
+        except (errors.ReadError, errors.StorageError):
             continue  # nothing captured yet, keep polling
         timings, repeat = decode_broadlink_packet(code)
         _LOGGER.debug(
