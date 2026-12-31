@@ -83,6 +83,8 @@ pending settings, then select **Done**. Changing routes requires no relearning.
 For remotes that need a repeated clean frame, such as some Mercator FRM97
 units, choose **Generic RF** and enable **Clean and repeat the frame**.
 This separate option affects replay of all commands on the entry.
+Repeats are separated by the gap measured in your own capture (about 1.8 ms on
+the Mercator FRM97, 6.5 ms on the Create Windcalm).
 
 The remote must share the transmitter's device and config entry. The wizard
 asks which remote to use only for multiple matches. The integration checks

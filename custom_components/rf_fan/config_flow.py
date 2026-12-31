@@ -849,6 +849,9 @@ class RfFanOptionsFlow(_LearnFlowMixin, OptionsFlow):
             self._adding_name = (user_input.get(CONF_NAME) or "").strip()
             if not self._adding_name:
                 return await self.async_step_init()
+            if self._adding_entity_type == ENTITY_TYPE_BUTTON:
+                # Buttons need no type-specific options; go straight to learning
+                return await self.async_step_add_entity_options({})
             return await self.async_step_add_entity_options()
 
         schema = probatio.Schema(
@@ -901,6 +904,8 @@ class RfFanOptionsFlow(_LearnFlowMixin, OptionsFlow):
                     "light_mode": light_mode,
                 }
             )
+            # Friendly label for the learn screen
+            self._custom_names[self._adding_key_prefix] = self._adding_name
 
             # Build and enqueue the learning queue for this sub-entity
             self._adding_queue = _build_queue(

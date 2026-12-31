@@ -144,7 +144,7 @@ exercised, without a full November runtime. No physical RF tests have run.
 | File | Change |
 | --- | --- |
 | `hacs.json` | Set the minimum Core version to 2026.12.2. |
-| `custom_components/rf_fan/manifest.json` | Remove the legacy driver requirement. Broadlink remains optional. |
+| `custom_components/rf_fan/manifest.json` | Remove the legacy driver requirement. Load Core's Broadlink integration first; a Broadlink device remains optional. |
 | `__init__.py` | Keep v1 migration repeatable and preserve unlearned button definitions. |
 | `packets.py` | Validate RF layouts, decode signed durations and recognize legacy output. |
 | `routing.py` | Resolve matching devices, remotes and model families. |

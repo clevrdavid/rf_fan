@@ -240,7 +240,8 @@ class Replay(IsolatedAsyncioTestCase):
             {"timings": timings}, transmission_method="generic_rf", clean_pulses=True
         )
         cmd = self.generic.await_args.args[2]
-        self.assertEqual(cmd.get_raw_timings(), [330, -660, 330, -1800])
+        # The gap is measured from the capture, not a fixed 1.8 ms.
+        self.assertEqual(cmd.get_raw_timings(), [330, -660, 330, -1600])
         self.assertEqual(cmd.repeat_count, 10)
         self.hass.services.async_call.assert_not_called()
 
@@ -406,6 +407,23 @@ class Replay(IsolatedAsyncioTestCase):
         saved = self.hass.config_entries.async_update_entry.call_args.kwargs["data"]
         self.assertEqual(saved["commands"], data["commands"])
         self.assertEqual(saved["transmission_method"], "generic_rf")
+
+    async def test_added_button_goes_straight_to_learning(self):
+        flow = config_flow.RfFanOptionsFlow()
+        flow.hass = self.hass
+        flow.handler = "test"
+        data = {
+            **SETTINGS,
+            "transmission_method": "native_broadlink",
+            "commands": {"off": {"b64": ENCODED}},
+        }
+        self.hass.config_entries.async_get_known_entry.return_value = Obj(data=data)
+        await flow.async_step_init()
+        with patch.object(flow, "async_step_learn", new_callable=AsyncMock) as learn:
+            await flow.async_step_add_entity({"entity_type": "button", "name": "Timer"})
+        learn.assert_awaited_once()
+        self.assertEqual(flow._current_key, "timer")
+        self.assertEqual(flow._label("timer"), "Timer")
 
     def learner(self, *responses):
         """Use Core and the real RM4 Pro learning loop, mocking only device I/O."""
