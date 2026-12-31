@@ -10,14 +10,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .command import async_send_stored
 from .const import (
-    CLEAN_REPEAT,
     CONF_COMMANDS,
     CONF_CUSTOMS,
-    CONF_DIRECT,
-    CONF_FREQUENCY,
     CONF_NAME,
     CONF_SUB_ENTITIES,
-    CONF_TRANSMITTER,
     DOMAIN,
     ENTITY_TYPE_BUTTON,
 )
@@ -35,8 +31,12 @@ async def async_setup_entry(
 
     # Custom buttons from the main entity wizard
     for custom in data.get(CONF_CUSTOMS, []):
-        if custom["key"] in commands:
-            entities.append(RfButton(entry, name=custom["name"], key=custom["key"]))
+        if custom.get("key") in commands:
+            entities.append(
+                RfButton(
+                    entry, name=custom.get("name") or custom["key"], key=custom["key"]
+                )
+            )
 
     # Sub-entities of type button (each is treated as a group of buttons via its customs)
     for sub in data.get(CONF_SUB_ENTITIES, []):
@@ -58,9 +58,7 @@ class RfButton(ButtonEntity):
     def __init__(self, entry: ConfigEntry, name: str, key: str) -> None:
         """Initialise from a custom button definition."""
         self._command = entry.data[CONF_COMMANDS][key]
-        self._transmitter = entry.data[CONF_TRANSMITTER]
-        self._frequency = entry.data[CONF_FREQUENCY]
-        self._direct = entry.data.get(CONF_DIRECT, False)
+        self._settings = entry.data
         self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_device_info = DeviceInfo(
@@ -71,11 +69,4 @@ class RfButton(ButtonEntity):
 
     async def async_press(self) -> None:
         """Send the learned code."""
-        await async_send_stored(
-            self.hass,
-            self._transmitter,
-            self._command,
-            self._frequency,
-            clean=self._direct,
-            repeat=CLEAN_REPEAT if self._direct else 0,
-        )
+        await async_send_stored(self.hass, self._settings, self._command)

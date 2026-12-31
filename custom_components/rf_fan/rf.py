@@ -1,138 +1,150 @@
-"""Broadlink RF learning helpers for the rf_fan integration.
+"""Optional raw learning adapter for Core's Broadlink device wrapper.
 
-Capture packets using the Broadlink two-step RF learn flow or direct capture,
-then decode their pulse timings for storage and replay.
+remote.learn_command stores a named code without returning it. We need raw
+pulses for cleaning, portable replay and testing before committing the entry.
+Only this adapter touches Core's integration data or driver exception types.
 """
 
 from __future__ import annotations
 
 import asyncio
-from base64 import b64encode
 import logging
-import time
+from base64 import b64encode
+from collections.abc import Awaitable, Callable
+from contextlib import aclosing
+from functools import partial
+from importlib import import_module
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import BROADLINK_DOMAIN
-from .packet import decode_broadlink_packet
-
-# Same library as core's Broadlink devices (see command.py): the "nothing
-# captured yet" errors must be the classes the device raises.
-try:
-    from broadlink_async.exceptions import ReadError, StorageError
-except ImportError:
-    from broadlink.exceptions import ReadError, StorageError
+from .packets import parse_packet
 
 _LOGGER = logging.getLogger(__name__)
+LEARNING_TIMEOUT = 30
+_BUSY: set[str] = set()
+_RESERVED: dict[str, object] = {}
 
-# Matches the Broadlink remote's own learning behaviour.
-LEARNING_TIMEOUT = 30.0  # seconds
+
+def release_learner(device: Any, owner: object) -> None:
+    """Release the reservation between the sweep and the second button press."""
+    if device is not None and _RESERVED.get(device.mac_address) is owner:
+        del _RESERVED[device.mac_address]
 
 
 def find_rf_devices(hass: HomeAssistant) -> dict[str, Any]:
-    """Return ``{mac_address: BroadlinkDevice}`` for RF-capable Broadlink units.
-
-    Only devices whose API exposes ``sweep_frequency`` (e.g. RM Pro / RM4 Pro)
-    can learn RF.
-    """
-    data = hass.data.get(BROADLINK_DOMAIN)
-    devices = getattr(data, "devices", None)
-    if not devices:
-        return {}
+    """Map Core config entry IDs to available RF learners."""
+    devices = getattr(hass.data.get(BROADLINK_DOMAIN), "devices", {})
     return {
-        device.mac_address: device
-        for device in devices.values()
-        if hasattr(getattr(device, "api", None), "sweep_frequency")
+        key: device
+        for key, device in devices.items()
+        if hasattr(device.api, "sweep_frequency") and device.available
     }
 
 
-def find_rf_device_for_transmitter(hass: HomeAssistant, entity_id: str) -> Any | None:
-    """Return the BroadlinkDevice that owns a radio_frequency entity.
+async def _learn[T](
+    device: Any,
+    operation: Callable[[], Awaitable[T]],
+    *,
+    cancel_on_error: bool = True,
+) -> T:
+    """One operation per learner. Each capture explicitly retunes the radio."""
+    key = device.mac_address
+    if key in _BUSY or key in _RESERVED:
+        raise HomeAssistantError("Broadlink is already learning")
+    if not device.available:
+        raise HomeAssistantError("Broadlink is unavailable")
+    _BUSY.add(key)
+    try:
+        async with asyncio.timeout(LEARNING_TIMEOUT):
+            return await operation()
+    except (Exception, asyncio.CancelledError):
+        if not cancel_on_error:
+            # capture_rf owns its window, including cancellation and release.
+            raise
+        try:
+            async with asyncio.timeout(5):
+                await device.async_request(device.api.cancel_sweep_frequency)
+        except Exception:
+            _LOGGER.warning("Could not cancel Broadlink learning", exc_info=True)
+        raise
+    finally:
+        _BUSY.discard(key)
 
-    Learning must sweep the same unit that the chosen transmitter entity sends
-    through. Returns None when the entity cannot be resolved to an RF-capable
-    Broadlink device.
-    """
-    entity = er.async_get(hass).async_get(entity_id)
-    if entity is None or entity.config_entry_id is None:
-        return None
-    config_entry = hass.config_entries.async_get_entry(entity.config_entry_id)
-    if config_entry is None:
-        return None
-    mac = str(config_entry.data.get("mac", "")).replace(":", "").lower()
-    if not mac:
-        return None
-    for device_mac, device in find_rf_devices(hass).items():
-        if str(device_mac).replace(":", "").lower() == mac:
-            return device
-    return None
+
+async def async_sweep_frequency(
+    device: Any, *, owner: object | None = None
+) -> float | None:
+    """Return MHz. Some older models report a lock without a frequency."""
+
+    async def sweep() -> float | None:
+        await device.async_request(device.api.sweep_frequency)
+        while True:
+            await asyncio.sleep(0.5)
+            found, mhz = await device.async_request(device.api.check_frequency)
+            if found:
+                return mhz or None
+
+    mhz = await _learn(device, sweep)
+    if owner is not None:
+        _RESERVED[device.mac_address] = owner
+    return mhz
 
 
-async def async_sweep_frequency(device: Any) -> float:
-    """Phase 1 of RF learning: sweep for the carrier while the user holds.
+def _capture_data(raw: bytes) -> dict[str, Any]:
+    """Keep the device's exact packet for native replay and decode for generic RF."""
+    packet = parse_packet(raw)
+    return {
+        "b64": b64encode(raw).decode("ascii"),
+        "timings": packet.timings,
+        "repeat": packet.repeat,
+        "length": len(packet.timings),
+    }
 
-    Returns the detected frequency (MHz). Raises ``TimeoutError`` if nothing is
-    found within the learning window.
-    """
-    api = device.api
-    await device.async_request(api.sweep_frequency)
-    _LOGGER.debug("rf_fan: sweeping - PRESS AND HOLD the remote button now")
-    deadline = time.monotonic() + LEARNING_TIMEOUT
-    while time.monotonic() < deadline:
-        await asyncio.sleep(1)
-        is_found, frequency = await device.async_request(api.check_frequency)
-        if is_found:
-            _LOGGER.debug("rf_fan: detected RF at ~%s MHz", frequency)
-            return frequency
-    await device.async_request(api.cancel_sweep_frequency)
-    raise TimeoutError("No RF frequency detected - hold the button during the sweep")
+
+async def _capture_at_frequency(api: Any, frequency: float) -> dict[str, Any]:
+    """Let Core's driver poll, re-arm and close the known-carrier window."""
+    # _learn owns the deadline. Keep listening if the first packet isn't valid RF.
+    window = api.capture_rf(window=0, frequency=frequency, stop_after_first=False)
+    async with aclosing(window):
+        async for signal in window:
+            try:
+                return _capture_data(signal.packet)
+            except ValueError as err:
+                _LOGGER.debug(
+                    "Ignoring invalid RF capture at %s MHz: %s", frequency, err
+                )
+    raise TimeoutError("Broadlink stopped listening before a valid RF signal arrived")
 
 
 async def async_capture_packet(
-    device: Any, frequency: float | None = None
+    device: Any, frequency: float | None = None, *, owner: object | None = None
 ) -> dict[str, Any]:
-    """Capture an RF packet - phase 2 of the sweep flow, or a direct capture.
+    """Capture at the specified MHz using the already authenticated device."""
 
-    If ``frequency`` (in MHz) is given, the device listens at that frequency
-    directly with no sweep - just one button press. This handles remotes the
-    frequency sweep can't lock onto (short-burst remotes like the Mercator
-    FRM97). Returns ``{"b64", "timings", "repeat", "length"}``. Raises
-    ``TimeoutError``.
-    """
-    api = device.api
-    await device.async_request(api.find_rf_packet, frequency)
-    if frequency:
-        _LOGGER.debug(
-            "rf_fan: listening at %.3f MHz - PRESS the button once", frequency
+    if owner is not None:
+        release_learner(device, owner)
+    if frequency is not None:
+        return await _learn(
+            device,
+            partial(device.async_request, _capture_at_frequency, device.api, frequency),
+            cancel_on_error=False,
         )
-    else:
-        _LOGGER.debug("rf_fan: locked on - RELEASE, then PRESS the same button again")
-    deadline = time.monotonic() + LEARNING_TIMEOUT
-    while time.monotonic() < deadline:
-        await asyncio.sleep(1)
-        try:
-            code = await device.async_request(api.check_data)
-        except (ReadError, StorageError):
-            continue  # nothing captured yet, keep polling
-        timings, repeat = decode_broadlink_packet(code)
-        _LOGGER.debug(
-            "rf_fan: captured %d pulses (packet byte 1=%d, ignored on resend)",
-            len(timings),
-            repeat,
-        )
-        return {
-            "b64": b64encode(code).decode("utf8"),
-            "timings": timings,
-            "repeat": repeat,
-            "length": len(timings),
-        }
-    raise TimeoutError("No RF code received - press the button after the sweep")
 
+    async def capture_locked() -> dict[str, Any]:
+        # Older devices may report a lock without returning MHz. Passing None
+        # to capture_rf would start another sweep and lose the current lock.
+        errors = await asyncio.to_thread(import_module, "broadlink_async.exceptions")
+        await device.async_request(device.api.find_rf_packet, None)
+        while True:
+            await asyncio.sleep(0.5)
+            try:
+                raw = await device.async_request(device.api.check_data)
+            except (errors.ReadError, errors.StorageError):
+                continue
+            if raw:
+                return _capture_data(raw)
 
-async def async_capture_rf(device: Any) -> dict[str, Any]:
-    """Full single-shot capture (sweep then packet) - used by the debug service."""
-    await async_sweep_frequency(device)
-    await asyncio.sleep(1)
-    return await async_capture_packet(device)
+    return await _learn(device, capture_locked)

@@ -8,7 +8,11 @@
           "name": "Nombre del dispositivo",
           "entity_type": "Tipo de entidad principal",
           "transmitter": "Transmisor RF",
-          "frequency": "Frecuencia"
+          "frequency": "Frecuencia",
+          "transmission_method": "Cómo enviar la señal RF"
+        },
+        "data_description": {
+          "transmission_method": "El Broadlink RM4 Pro admite ambos métodos, independientemente de la marca del dispositivo que controles. Para transmisores de otras marcas, elige RF genérica."
         }
       },
       "entity_options": {
@@ -19,7 +23,8 @@
           "has_on_button": "El mando tiene un botón de encendido separado",
           "has_stop_button": "El mando tiene botón de Stop",
           "light_mode": "Tipo de control de luz",
-          "direct_capture": "Saltar el barrido de frecuencia (prueba esto si el mando no se detecta)"
+          "direct_capture": "Omitir el barrido y aprender en la frecuencia seleccionada",
+          "clean_pulses": "Limpiar y repetir la trama (solo RF genérica)"
         }
       },
       "learn_press": {
@@ -37,23 +42,49 @@
       },
       "learn_error": {
         "title": "No se capturó nada",
-        "description": "No se recibió ningún código para **{button}** ({error}). Inténtalo de nuevo o captura sin el barrido de frecuencia.",
+        "description": "No se recibió ningún código para **{button}** ({error}). Vuelve a intentarlo o cambia de método. Si omites el barrido, se usará la frecuencia configurada para este dispositivo.",
         "menu_options": {
           "retry": "Intentar de nuevo",
-          "retry_direct": "Capturar sin el barrido"
+          "retry_direct": "Capturar sin el barrido",
+          "retry_sweep": "Reintentar con barrido de frecuencia"
         }
+      },
+      "remote": {
+        "title": "Selecciona el mando asociado",
+        "data": {
+          "remote_entity": "Mando Broadlink"
+        }
+      },
+      "learner": {
+        "title": "Selecciona el Broadlink para aprender",
+        "data": {
+          "learner": "Dispositivo de aprendizaje"
+        }
+      },
+      "manual": {
+        "title": "Introduce los tiempos de {button}",
+        "description": "No hay un Broadlink disponible. Introduce microsegundos alternos, por ejemplo 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Tiempos (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Error de prueba",
+        "description": "Error de envío ({error}). Envía para volver al código capturado."
       }
     },
     "progress": {
       "sweep": "Mantén pulsado **{button}** en tu mando y no lo sueltes hasta que aparezca la siguiente pantalla.",
       "capture": "Ahora pulsa **{button}** una sola vez para capturarlo.",
-      "press": "Pulsa **{button}** una vez en tu mando para capturarlo."
+      "press": "Escuchando en **{frequency} MHz**. Pulsa **{button}** una vez. Si no se captura nada, espera un momento y vuelve a pulsar."
     },
     "abort": {
-      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Configura tu RM4 Pro (o similar) en la integración de Broadlink primero."
+      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Configura tu RM4 Pro (o similar) en la integración de Broadlink primero.",
+      "no_remote": "No hay mando Broadlink asociado. Actívalo o elige RF genérica."
     },
     "error": {
-      "learn_failed": "El aprendizaje ha fallado. Por favor, inténtalo de nuevo."
+      "learn_failed": "El aprendizaje ha fallado. Por favor, inténtalo de nuevo.",
+      "invalid_timings": "Alterna pulsos positivos y pausas negativas."
     }
   },
   "options": {
@@ -63,14 +94,17 @@
         "menu_options": {
           "relearn": "Reaprender un botón",
           "add_entity": "Añadir una nueva entidad",
-          "finish": "Hecho"
+          "finish": "Hecho",
+          "transmission": "Ajustes de transmisión",
+          "test_saved": "Probar un comando guardado"
         }
       },
       "relearn": {
         "title": "Reaprender un botón",
-        "description": "Selecciona el botón que quieres reaprender.",
+        "description": "Elige un botón. Para pulsaciones breves, omite el barrido y aprende en **{frequency} MHz**. Esta opción también se aplica a los siguientes botones. Usa la velocidad real del ventilador para cada botón.",
         "data": {
-          "button": "Botón"
+          "button": "Botón",
+          "direct_capture": "Omitir el barrido de frecuencia"
         }
       },
       "add_entity": {
@@ -106,20 +140,80 @@
       },
       "learn_error": {
         "title": "No se capturó nada",
-        "description": "No se recibió ningún código para **{button}** ({error}).",
+        "description": "No se recibió ningún código para **{button}** ({error}). Vuelve a intentarlo o cambia de método. Si omites el barrido, se usará la frecuencia configurada para este dispositivo.",
         "menu_options": {
           "retry": "Intentar de nuevo",
-          "retry_direct": "Capturar sin el barrido"
+          "retry_direct": "Capturar sin el barrido",
+          "retry_sweep": "Reintentar con barrido de frecuencia"
+        }
+      },
+      "remote": {
+        "title": "Selecciona el mando asociado",
+        "data": {
+          "remote_entity": "Mando Broadlink"
+        }
+      },
+      "learner": {
+        "title": "Selecciona el Broadlink para aprender",
+        "data": {
+          "learner": "Dispositivo de aprendizaje"
+        }
+      },
+      "manual": {
+        "title": "Introduce los tiempos de {button}",
+        "description": "No hay un Broadlink disponible. Introduce microsegundos alternos, por ejemplo 330, -660, 330, -1800.",
+        "data": {
+          "timings": "Tiempos (µs)"
+        }
+      },
+      "test_failed": {
+        "title": "Error de prueba",
+        "description": "Error de envío ({error}). Envía para volver al código capturado."
+      },
+      "transmission": {
+        "title": "Ajustes de transmisión",
+        "description": "Omitir el barrido solo afecta al aprendizaje. Usa RF genérica para limpiar los pulsos o forzar la frecuencia. Selecciona Listo en el menú para guardar.",
+        "data": {
+          "transmitter": "Transmisor RF",
+          "transmission_method": "Cómo enviar la señal RF",
+          "frequency": "Frecuencia de aprendizaje y alternativa (Hz)",
+          "direct_capture": "Omitir el barrido y aprender en la frecuencia seleccionada",
+          "clean_pulses": "Limpiar y repetir la trama (solo RF genérica)",
+          "override_frequency": "Forzar esta frecuencia en todos los códigos"
+        },
+        "data_description": {
+          "transmission_method": "El Broadlink RM4 Pro admite ambos métodos, independientemente de la marca del dispositivo que controles. Para transmisores de otras marcas, elige RF genérica."
+        }
+      },
+      "test_saved": {
+        "title": "Probar un comando guardado",
+        "description": "Envía para transmitir una vez con los ajustes pendientes.",
+        "data": {
+          "button": "Botón"
         }
       }
     },
     "progress": {
       "sweep": "Mantén pulsado **{button}** en tu mando y no lo sueltes hasta que aparezca la siguiente pantalla.",
       "capture": "Ahora pulsa **{button}** una sola vez para capturarlo.",
-      "press": "Pulsa **{button}** una vez en tu mando para capturarlo."
+      "press": "Escuchando en **{frequency} MHz**. Pulsa **{button}** una vez. Si no se captura nada, espera un momento y vuelve a pulsar."
     },
     "abort": {
-      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Asegúrate de que tu Broadlink está en línea."
+      "no_rf_device": "No se encontró ningún dispositivo Broadlink con capacidad RF. Asegúrate de que tu Broadlink está en línea.",
+      "no_remote": "No hay mando Broadlink asociado. Actívalo o elige RF genérica."
+    },
+    "error": {
+      "invalid_timings": "Alterna pulsos positivos y pausas negativas.",
+      "native_transform": "Desactiva la limpieza y la frecuencia forzada para usar Broadlink nativo. Puedes omitir el barrido de frecuencia.",
+      "test_failed": "No se pudo enviar. Comprueba la disponibilidad, la frecuencia y el registro."
+    }
+  },
+  "selector": {
+    "transmission_method": {
+      "options": {
+        "native_broadlink": "Reproducir el paquete original (Broadlink nativo)",
+        "generic_rf": "Reconstruir la señal a partir de los tiempos de los pulsos (RF genérica)"
+      }
     }
   }
 }

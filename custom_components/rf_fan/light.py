@@ -7,27 +7,23 @@ from typing import Any
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .command import async_send_stored
 from .const import (
-    CLEAN_REPEAT,
     CMD_LIGHT,
     CMD_OFF,
     CMD_ON,
     CONF_COMMANDS,
-    CONF_DIRECT,
-    CONF_FREQUENCY,
     CONF_LIGHT_MODE,
     CONF_NAME,
     CONF_SUB_ENTITIES,
-    CONF_TRANSMITTER,
     DOMAIN,
     ENTITY_TYPE_FAN,
     ENTITY_TYPE_LIGHT,
-    LIGHT_MODE_ON_OFF,
     LIGHT_MODE_TOGGLE,
 )
 
@@ -45,23 +41,33 @@ async def async_setup_entry(
     primary_type = data.get("entity_type", ENTITY_TYPE_FAN)
 
     # Legacy: fan with integrated light toggle
-    if primary_type == ENTITY_TYPE_FAN and data.get("has_light") and CMD_LIGHT in commands:
-        entities.append(RfLight(entry, name="Light", key_prefix="", light_mode=LIGHT_MODE_TOGGLE))
+    if (
+        primary_type == ENTITY_TYPE_FAN
+        and data.get("has_light")
+        and CMD_LIGHT in commands
+    ):
+        entities.append(
+            RfLight(entry, name="Light", key_prefix="", light_mode=LIGHT_MODE_TOGGLE)
+        )
 
     # Primary entity is a light
     if primary_type == ENTITY_TYPE_LIGHT:
         light_mode = data.get(CONF_LIGHT_MODE, LIGHT_MODE_TOGGLE)
-        entities.append(RfLight(entry, name=data[CONF_NAME], key_prefix="", light_mode=light_mode))
+        entities.append(
+            RfLight(entry, name=data[CONF_NAME], key_prefix="", light_mode=light_mode)
+        )
 
     # Sub-entities
     for sub in data.get(CONF_SUB_ENTITIES, []):
         if sub.get("entity_type") == ENTITY_TYPE_LIGHT:
-            entities.append(RfLight(
-                entry,
-                name=sub["name"],
-                key_prefix=sub["key_prefix"],
-                light_mode=sub.get("light_mode", LIGHT_MODE_TOGGLE),
-            ))
+            entities.append(
+                RfLight(
+                    entry,
+                    name=sub["name"],
+                    key_prefix=sub["key_prefix"],
+                    light_mode=sub.get("light_mode", LIGHT_MODE_TOGGLE),
+                )
+            )
 
     if entities:
         async_add_entities(entities)
@@ -72,14 +78,14 @@ class RfLight(LightEntity, RestoreEntity):
     _attr_should_poll = False
     _attr_assumed_state = True
     _attr_color_mode = ColorMode.ONOFF
-    _attr_supported_color_modes = {ColorMode.ONOFF}
+    _attr_supported_color_modes = frozenset({ColorMode.ONOFF})
 
-    def __init__(self, entry: ConfigEntry, name: str, key_prefix: str, light_mode: str) -> None:
+    def __init__(
+        self, entry: ConfigEntry, name: str, key_prefix: str, light_mode: str
+    ) -> None:
         """Initialise from the learned light command."""
         self._commands = entry.data[CONF_COMMANDS]
-        self._transmitter = entry.data[CONF_TRANSMITTER]
-        self._frequency = entry.data[CONF_FREQUENCY]
-        self._direct = entry.data.get(CONF_DIRECT, False)
+        self._settings = entry.data
         self._light_mode = light_mode
         self._key_prefix = key_prefix
         self._attr_name = name
@@ -105,15 +111,8 @@ class RfLight(LightEntity, RestoreEntity):
         key = self._pk(cmd)
         command = self._commands.get(key)
         if not command:
-            return
-        await async_send_stored(
-            self.hass,
-            self._transmitter,
-            command,
-            self._frequency,
-            clean=self._direct,
-            repeat=CLEAN_REPEAT if self._direct else 0,
-        )
+            raise HomeAssistantError(f"Command {key} not learned")
+        await async_send_stored(self.hass, self._settings, command)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the light on (only sends the toggle if currently off)."""

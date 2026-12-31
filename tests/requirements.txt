@@ -1,0 +1,5 @@
+# Test environment only. Core manages these integration libraries at runtime.
+homeassistant==2026.12.2
+broadlink-async==1.4.1
+rf-protocols==4.3.0
+ruff==0.17.7

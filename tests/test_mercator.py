@@ -8,14 +8,11 @@ importing it as ``custom_components.rf_fan.mercator`` would run the package
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 import random
+from pathlib import Path
 
 _MODULE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "rf_fan"
-    / "mercator.py"
+    Path(__file__).resolve().parents[1] / "custom_components" / "rf_fan" / "mercator.py"
 )
 _spec = importlib.util.spec_from_file_location("rf_fan_mercator", _MODULE_PATH)
 assert _spec is not None and _spec.loader is not None
