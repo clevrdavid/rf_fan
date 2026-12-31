@@ -58,7 +58,12 @@ from .const import (
     LIGHT_MODE_ON_OFF,
     LIGHT_MODE_TOGGLE,
 )
-from .rf import async_capture_packet, async_sweep_frequency, find_rf_devices
+from .rf import (
+    async_capture_packet,
+    async_sweep_frequency,
+    find_rf_device_for_transmitter,
+    find_rf_devices,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,7 +147,10 @@ def _build_queue(
         else:
             queue.append(pk(CMD_ON))
             queue.append(pk(CMD_OFF))
-    # ENTITY_TYPE_BUTTON: no queue from entity itself; buttons come from customs
+    elif entity_type == ENTITY_TYPE_BUTTON:
+        # A button sub-entity learns a single code under its key_prefix
+        queue.append(key_prefix or "button")
+    # flat custom buttons (setup flow) come from customs
     queue += [c["key"] for c in customs]
     return queue
 
@@ -386,7 +394,10 @@ class RfFanConfigFlow(_LearnFlowMixin, ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_rf_device")
 
         if user_input is not None:
-            self._device = next(iter(devices.values()))
+            self._device = (
+                find_rf_device_for_transmitter(self.hass, user_input[CONF_TRANSMITTER])
+                or next(iter(devices.values()))
+            )
             self._entity_type = user_input[CONF_ENTITY_TYPE]
             self._transmitter = user_input[CONF_TRANSMITTER]
             self._frequency = int(user_input[CONF_FREQUENCY])
@@ -542,7 +553,10 @@ class RfFanOptionsFlow(_LearnFlowMixin, OptionsFlow):
         devices = find_rf_devices(self.hass)
         if not devices:
             return self.async_abort(reason="no_rf_device")
-        self._device = next(iter(devices.values()))
+        self._device = (
+            find_rf_device_for_transmitter(self.hass, self._transmitter)
+            or next(iter(devices.values()))
+        )
 
         return self.async_show_menu(
             step_id="init", menu_options=["relearn", "add_entity", "finish"]
@@ -581,6 +595,9 @@ class RfFanOptionsFlow(_LearnFlowMixin, OptionsFlow):
             self._adding_name = (user_input.get(CONF_NAME) or "").strip()
             if not self._adding_name:
                 return await self.async_step_init()
+            if self._adding_entity_type == ENTITY_TYPE_BUTTON:
+                # Buttons need no type-specific options; go straight to learning
+                return await self.async_step_add_entity_options({})
             return await self.async_step_add_entity_options()
 
         schema = vol.Schema({
@@ -627,6 +644,8 @@ class RfFanOptionsFlow(_LearnFlowMixin, OptionsFlow):
                 "has_stop": has_stop,
                 "light_mode": light_mode,
             })
+            # Friendly label for the learn screen
+            self._custom_names[self._adding_key_prefix] = self._adding_name
             # Merge new customs
             self._customs.extend(customs)
             self._custom_names.update(custom_names)
